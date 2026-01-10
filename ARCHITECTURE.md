@@ -12,14 +12,14 @@ I've hosted both frontend and backend. You can also run it locally to verify the
 
 ## Table of Contents
 
-- My design choices and reasoning behind it **← Read**
-- THE X FACTOR **← Read++** (What features actually make XRay great and a joy to use)
+- My design choices and reasoning behind it
+- THE X FACTOR
 - Actual Data models
 - API specs
 - Scaling issues and my thoughts on it
-- Cost estimate
 - Debugging walkthrough
-- AI generated summary which you can feed to AI to get quick overview, also you can find `API_QUERY_DOCUMENTION.md` which is also AI generated and outlines how to use the API, so you can feed it to LLM and get example curl requests.
+- Real world application
+- What's next?
 
 ---
 
