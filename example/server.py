@@ -1,17 +1,53 @@
 import hashlib
 import json
+import logging
 import os
 import time
+import traceback
 import uuid
 from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import psycopg2
 from psycopg2 import pool, sql
 from psycopg2.extras import Json, RealDictCursor
 from flask import Flask, jsonify, request, g
+from flask.json.provider import DefaultJSONProvider
+from datetime import datetime, date
+
+# Load .env file if it exists
+try:
+    from dotenv import load_dotenv
+    env_path = Path(__file__).parent.parent / ".env"
+    if env_path.exists():
+        load_dotenv(env_path)
+except ImportError:
+    pass
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
+
+
+class CustomJSONProvider(DefaultJSONProvider):
+    def default(self, obj):
+        if isinstance(obj, datetime):
+            # Return ISO format with microseconds
+            return obj.isoformat()
+        if isinstance(obj, date):
+            return obj.isoformat()
+        if isinstance(obj, Decimal):
+            return float(obj)
+        return super().default(obj)
+
 
 app = Flask(__name__)
+app.json = CustomJSONProvider(app)
 
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = int(os.getenv("DB_PORT", "5432"))
@@ -107,11 +143,14 @@ def ingest_batch():
         items = payload["items"]
         processed = 0
 
+        logger.info(f"Processing batch with {len(items)} items")
+
         conn = get_db_connection()
         try:
             with conn.cursor() as cur:
                 for item in items:
                     item_type = item.get("type")
+                    logger.debug(f"Processing item: {item_type} - {item}")
 
                     if item_type == "run":
                         cur.execute("""
@@ -184,12 +223,38 @@ def ingest_batch():
                         processed += 1
 
             conn.commit()
+
+            # Refresh decision_summary materialized view after decisions are inserted
+            try:
+                with conn.cursor() as cur:
+                    # Check if view has been initialized (has any rows from before this transaction)
+                    # We check decisions count instead since REFRESH clears the view temporarily
+                    cur.execute("SELECT COUNT(*) FROM decisions")
+                    decisions_count = cur.fetchone()[0]
+
+                    if decisions_count == 0:
+                        # No decisions yet, nothing to refresh
+                        pass
+                    else:
+                        # View exists (or we're creating it), refresh it
+                        # Use non-concurrent refresh for simplicity - it's fast for small datasets
+                        cur.execute("REFRESH MATERIALIZED VIEW decision_summary")
+                        logger.info(f"Refreshed decision_summary ({decisions_count} decisions)")
+                        # Explicitly commit the refresh
+                        conn.commit()
+            except Exception as e:
+                # Log error but don't fail the ingest
+                logger.error(f"Failed to refresh decision_summary: {e}")
+                import traceback
+                logger.error(traceback.format_exc())
         finally:
             release_db_connection(conn)
 
         return jsonify({"status": "ok", "processed": processed})
 
     except Exception as e:
+        logger.error(f"Error ingesting batch: {str(e)}")
+        logger.error(traceback.format_exc())
         return jsonify({"error": str(e)}), 500
 
 
@@ -362,11 +427,16 @@ def query():
     {
         "filters": {
             "run.name": "competitor_selection",
-            "step.name": {"$contains": "filter"}
+            "step.name": {"$contains": "filter"},
+            "metrics.rejection_rate": {"$gt": 0.90},
+            "metrics.accepted_count": {"$lt": 100}
         },
         "sort": {"started_at": "desc"},
         "limit": 100
     }
+
+    Supported operators for metrics: $gt, $lt, $gte, $lte, $eq
+    Supported operators for strings: $contains, $eq (or direct value)
     """
     try:
         payload = request.get_json()
@@ -377,25 +447,69 @@ def query():
         conn = get_db_connection()
         try:
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                # Build query
-                base_query = """
-                    SELECT r.*, s.*
-                    FROM runs r
-                    JOIN steps s ON r.run_id = s.run_id
-                    WHERE 1=1
-                """
+                # Check if metrics filters are present - need to join decision_summary
+                use_metrics = any(k.startswith("metrics.") for k in filters.keys())
+
+                # Build base query
+                if use_metrics:
+                    base_query = """
+                        SELECT r.*, s.*, ds.total_decisions, ds.accepted_count,
+                               ds.rejected_count, ds.rejection_rate
+                        FROM runs r
+                        JOIN steps s ON r.run_id = s.run_id
+                        INNER JOIN decision_summary ds ON s.step_id = ds.step_id
+                        WHERE 1=1
+                    """
+                else:
+                    base_query = """
+                        SELECT r.*, s.*
+                        FROM runs r
+                        JOIN steps s ON r.run_id = s.run_id
+                        WHERE 1=1
+                    """
                 params = []
+
+                # Operator mapping for comparisons
+                op_map = {
+                    "$gt": ">",
+                    "$lt": "<",
+                    "$gte": ">=",
+                    "$lte": "<=",
+                    "$eq": "=",
+                    "$ne": "!="
+                }
 
                 # Apply filters
                 for filter_key, filter_value in filters.items():
                     parts = filter_key.split(".")
 
-                    if parts[0] == "run":
+                    # Metrics filtering (from decision_summary)
+                    if parts[0] == "metrics":
+                        if len(parts) < 2:
+                            continue
+
+                        metric_name = parts[1]  # e.g., "rejection_rate", "accepted_count"
+
+                        if isinstance(filter_value, dict):
+                            # Handle operators like {"$gt": 0.90}
+                            for op_key, op_val in filter_value.items():
+                                if op_key in op_map:
+                                    base_query += f" AND ds.{metric_name} {op_map[op_key]} %s"
+                                    params.append(op_val)
+                        else:
+                            # Direct equality
+                            base_query += f" AND ds.{metric_name} = %s"
+                            params.append(filter_value)
+
+                    elif parts[0] == "run":
                         attr = parts[1]
                         if isinstance(filter_value, dict):
                             if "$contains" in filter_value:
                                 base_query += f" AND r.{attr} ILIKE %s"
                                 params.append(f"%{filter_value['$contains']}%")
+                            elif "$eq" in filter_value:
+                                base_query += f" AND r.{attr} = %s"
+                                params.append(filter_value["$eq"])
                         else:
                             base_query += f" AND r.{attr} = %s"
                             params.append(filter_value)
@@ -406,14 +520,21 @@ def query():
                             if "$contains" in filter_value:
                                 base_query += f" AND s.{attr} ILIKE %s"
                                 params.append(f"%{filter_value['$contains']}%")
+                            elif "$eq" in filter_value:
+                                base_query += f" AND s.{attr} = %s"
+                                params.append(filter_value["$eq"])
                         else:
                             base_query += f" AND s.{attr} = %s"
                             params.append(filter_value)
 
                 # Add sorting
                 sort_key, sort_dir = next(iter(sort.items()))
+                sort_dir_upper = sort_dir.upper() if sort_dir.upper() in ("ASC", "DESC") else "DESC"
+
                 if sort_key == "started_at":
-                    base_query += f" ORDER BY r.started_at {'DESC' if sort_dir == 'desc' else 'ASC'}"
+                    base_query += f" ORDER BY r.started_at {sort_dir_upper}"
+                elif sort_key == "rejection_rate" and use_metrics:
+                    base_query += f" ORDER BY ds.rejection_rate {sort_dir_upper}"
 
                 base_query += " LIMIT %s"
                 params.append(limit)
@@ -429,6 +550,7 @@ def query():
             "count": len(results),
         })
     except Exception as e:
+        logger.error(f"Query error: {str(e)}")
         return jsonify({"error": str(e)}), 500
 
 

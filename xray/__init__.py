@@ -8,7 +8,6 @@ from functools import wraps
 from typing import Any, Callable, Dict, Generator, List, Optional, Union
 
 
-# Global SDK instance
 _sdk_instance: Optional["XRaySDK"] = None
 
 
@@ -163,6 +162,18 @@ def trace(
     return decorator
 
 
+def shutdown() -> None:
+    """
+    Shutdown the SDK and flush any pending data.
+
+    This should be called before the program exits to ensure all data
+    is sent to the API server.
+    """
+    global _sdk_instance
+    if _sdk_instance is not None:
+        _sdk_instance.shutdown()
+
+
 class Run:
     """
     Represents a single pipeline execution.
@@ -185,12 +196,27 @@ class Run:
         self.ended_at: Optional[float] = None
         self._steps: List[str] = []
 
+        # Enqueue the run immediately so it exists before steps
+        self._enqueue_initial()
+
     def set_metadata(self, metadata: Dict[str, Any]) -> None:
         """Set or update metadata for this run."""
         self.metadata.update(metadata)
 
+    def _enqueue_initial(self) -> None:
+        """Enqueue the initial run record (without ended_at)."""
+        payload = {
+            "type": "run",
+            "run_id": self.run_id,
+            "name": self.name,
+            "metadata": self.metadata,
+            "started_at": self.started_at,
+            "ended_at": None,  # Not ended yet
+        }
+        self.sdk._enqueue(payload)
+
     def end(self) -> None:
-        """End the run and send it to the API."""
+        """End the run and send the update to the API."""
         self.ended_at = time.time()
 
         payload = {
@@ -203,6 +229,7 @@ class Run:
         }
 
         self.sdk._enqueue(payload)
+        self.sdk._pop_run()
 
     def __enter__(self):
         return self
@@ -378,6 +405,15 @@ class XRaySDK:
 
                 try:
                     item = self.buffer.get(timeout=timeout)
+
+                    # Handle flush marker - send batch immediately
+                    if isinstance(item, dict) and item.get("_flush"):
+                        if batch:
+                            self._send_batch(batch)
+                            batch = []
+                            last_send = time.time()
+                        continue
+
                     batch.append(item)
                 except queue.Empty:
                     pass
@@ -389,6 +425,16 @@ class XRaySDK:
 
             except Exception as e:
                 print(f"[XRAY] Worker error: {e}")
+
+        # Final flush when stopping - drain the entire queue
+        while True:
+            try:
+                item = self.buffer.get_nowait()
+                if isinstance(item, dict) and item.get("_flush"):
+                    continue
+                batch.append(item)
+            except queue.Empty:
+                break
 
         if batch:
             self._send_batch(batch)
@@ -501,6 +547,11 @@ class XRaySDK:
             return self.context.run_stack[-1].run_id
         return None
 
+    def _pop_run(self) -> None:
+        """Pop the current run from the stack."""
+        if hasattr(self.context, "run_stack") and self.context.run_stack:
+            self.context.run_stack.pop()
+
     def start_step(self, name: str, metadata: Optional[Dict[str, Any]] = None) -> Step:
         """Start a new step (automatically nested under current step)."""
         parent = self._get_current_step()
@@ -538,11 +589,27 @@ class XRaySDK:
     def flush(self) -> None:
         """Flush any buffered items immediately."""
         try:
-            self.buffer.put_nowait({"_flush": True}, timeout=1)
+            self.buffer.put({"_flush": True}, block=False)
         except queue.Full:
             pass
 
     def shutdown(self) -> None:
         """Shutdown the SDK and flush remaining data."""
+        # Give a small delay to ensure all context managers have exited
+        # and enqueued their final payloads
+        time.sleep(0.1)
+
+        # Trigger immediate flush
+        self.flush()
+
+        # Wait a moment for flush to be processed
+        time.sleep(0.1)
+
+        # Signal worker to stop
         self._stop_event.set()
-        self.worker.join(timeout=5)
+
+        # Wait for worker to finish
+        self.worker.join(timeout=10)
+
+        if self.worker.is_alive():
+            print("[XRAY] Warning: Worker thread did not finish cleanly")
