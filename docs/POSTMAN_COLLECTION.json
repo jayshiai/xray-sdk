@@ -1,0 +1,576 @@
+{
+  "info": {
+    "name": "X-Ray API Collection",
+    "description": "Complete collection of X-Ray API endpoints for tracing, monitoring, and analyzing AI pipeline executions",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "run_id",
+      "value": "550e8400-e29b-41d4-a716-446655440000",
+      "type": "string"
+    },
+    {
+      "key": "step_id",
+      "value": "550e8400-e29b-41d4-a716-446655440001",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            },
+            "description": "Health check endpoint that returns service and database status"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Data Ingestion",
+      "item": [
+        {
+          "name": "POST /api/ingest/batch",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"type\": \"run\",\n      \"run_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"name\": \"competitor_selection\",\n      \"metadata\": {\n        \"model\": \"gpt-4\",\n        \"version\": \"1.0.0\",\n        \"environment\": \"production\"\n      },\n      \"started_at\": 1704067200,\n      \"ended_at\": 1704067260\n    },\n    {\n      \"type\": \"step\",\n      \"step_id\": \"550e8400-e29b-41d4-a716-446655440001\",\n      \"run_id\": \"550e8400-e29b-41d4-a716-446655440000\",\n      \"parent_step_id\": null,\n      \"name\": \"initial_filter\",\n      \"input\": {\n        \"query\": \"Find AI researchers\",\n        \"criteria\": {\n          \"experience_years\": 5,\n          \"location\": \"US\"\n        }\n      },\n      \"output\": {\n        \"candidates\": [\n          {\"id\": 1, \"name\": \"Alice\"},\n          {\"id\": 2, \"name\": \"Bob\"}\n        ]\n      },\n      \"metadata\": {\n        \"duration_ms\": 1500,\n        \"tokens_used\": 500\n      },\n      \"started_at\": 1704067200,\n      \"ended_at\": 1704067201.5,\n      \"decisions\": [\n        {\n          \"candidate_id\": \"alice_001\",\n          \"status\": \"accepted\",\n          \"reason\": \"Meets all criteria\",\n          \"score\": 0.95,\n          \"metadata\": {\"rank\": 1}\n        },\n        {\n          \"candidate_id\": \"bob_002\",\n          \"status\": \"rejected\",\n          \"reason\": \"Insufficient experience\",\n          \"score\": 0.3,\n          \"metadata\": {\"rank\": 2}\n        }\n      ]\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/ingest/batch",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "ingest", "batch"]
+            },
+            "description": "Ingest a batch of X-Ray data (runs, steps, decisions)"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Runs API",
+      "item": [
+        {
+          "name": "GET /api/runs - List All Runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/runs",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "runs"]
+            },
+            "description": "List all runs with default pagination (limit: 100, offset: 0)"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/runs - Filter by Name",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/runs?name=competitor_selection&limit=50&offset=0",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "runs"],
+              "query": [
+                {
+                  "key": "name",
+                  "value": "competitor_selection",
+                  "description": "Filter by run name"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "description": "Max results (default: 100, max: 1000)"
+                },
+                {
+                  "key": "offset",
+                  "value": "0",
+                  "description": "Pagination offset (default: 0)"
+                }
+              ]
+            },
+            "description": "List runs filtered by name with pagination"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/runs/{run_id} - Get Single Run",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/runs/{{run_id}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "runs", "{{run_id}}"]
+            },
+            "description": "Get a specific run by ID with all associated steps"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/runs/{run_id}/steps - Get Run Steps",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/runs/{{run_id}}/steps",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "runs", "{{run_id}}", "steps"]
+            },
+            "description": "Get all steps for a specific run, ordered by start time"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Steps API",
+      "item": [
+        {
+          "name": "GET /api/steps/{step_id} - Get Single Step",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/steps/{{step_id}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "steps", "{{step_id}}"]
+            },
+            "description": "Get a specific step by ID with full details"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /api/steps/{step_id}/decisions - Get Step Decisions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/steps/{{step_id}}/decisions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "steps", "{{step_id}}", "decisions"]
+            },
+            "description": "Get all decisions for a specific step with summary statistics"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Advanced Query API",
+      "item": [
+        {
+          "name": "POST /api/query - Get All Steps (No Filters)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Retrieve all runs and steps without any filters"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Filter by Run Name",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"run.name\": \"competitor_selection\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Filter steps by exact run name"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Filter by Step Name (Contains)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"step.name\": {\"$contains\": \"filter\"}\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Filter steps whose name contains the substring (case-insensitive)"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Filter by Rejection Rate",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"metrics.rejection_rate\": {\"$gt\": 0.50}\n  },\n  \"limit\": 50\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find steps with rejection rate greater than 50%"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Filter by Multiple Metrics",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"metrics.rejection_rate\": {\"$gte\": 0.0},\n    \"metrics.total_decisions\": {\"$gt\": 5}\n  },\n  \"limit\": 100\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find steps with at least 6 decisions (any rejection rate)"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - High Rejection in Specific Pipeline",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"run.name\": \"competitor_selection\",\n    \"metrics.rejection_rate\": {\"$gt\": 0.75}\n  },\n  \"sort\": {\"rejection_rate\": \"desc\"},\n  \"limit\": 20\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find high-rejection steps (>75%) in a specific pipeline, sorted by rejection rate"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Steps with Many Decisions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"metrics.total_decisions\": {\"$gte\": 10}\n  },\n  \"limit\": 50\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find steps with 10 or more decisions"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Filter by Step Depth",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"step.depth\": {\"$eq\": 0}\n  },\n  \"limit\": 100\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find top-level steps (depth = 0, no parent)"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Combined Run + Metrics Filters",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"run.name\": {\"$contains\": \"selection\"},\n    \"metrics.accepted_count\": {\"$gt\": 0}\n  },\n  \"sort\": {\"started_at\": \"desc\"},\n  \"limit\": 100\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find steps in pipelines containing 'selection' with at least 1 accepted decision"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Find Zero-Rejection Steps",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"metrics.rejection_rate\": {\"$eq\": 0}\n  },\n  \"sort\": {\"started_at\": \"desc\"},\n  \"limit\": 50\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find perfectly successful steps with zero rejections"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Problematic Steps (High Rejection)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"metrics.rejection_rate\": {\"$gt\": 0.8}\n  },\n  \"sort\": {\"rejection_rate\": \"desc\"},\n  \"limit\": 50\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Identify problematic steps with >80% rejection rate"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Analyze Specific Pipeline",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"run.name\": \"my_pipeline\",\n    \"metrics.rejection_rate\": {\"$gte\": 0}\n  },\n  \"sort\": {\"started_at\": \"desc\"},\n  \"limit\": 1000\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Deep dive into a specific pipeline with all metrics"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - High-Volume Steps",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"metrics.total_decisions\": {\"$gt\": 50}\n  },\n  \"limit\": 20\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find steps processing large numbers of candidates (>50)"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Recent Activity",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {},\n  \"sort\": {\"started_at\": \"desc\"},\n  \"limit\": 50\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Get the most recent 50 steps"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Accepted Count Range",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"metrics.accepted_count\": {\"$gte\": 5, \"$lte\": 20}\n  },\n  \"sort\": {\"started_at\": \"desc\"},\n  \"limit\": 100\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find steps with 5-20 accepted decisions"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /api/query - Rejected Count Filter",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filters\": {\n    \"metrics.rejected_count\": {\"$gt\": 10}\n  },\n  \"sort\": {\"metrics.rejected_count\": \"desc\"},\n  \"limit\": 50\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/query",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "query"]
+            },
+            "description": "Find steps with more than 10 rejected decisions"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Stats API",
+      "item": [
+        {
+          "name": "GET /api/stats - Overall Statistics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "stats"]
+            },
+            "description": "Get overall statistics including total runs, steps, decisions, and unique pipeline names"
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
